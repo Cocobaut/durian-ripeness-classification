@@ -1,0 +1,10 @@
+[2026-11-22 18:45:29,342] [INFO] === STARTING FULL TEACHER EVALUATION PIPELINE ===
+[2026-11-22 18:45:29,343] [INFO] model=vision_student | split=val | input_mode=vision | strategy=mean_prob
+[2026-11-22 18:45:29,343] [INFO] Starting sample-level evaluation (mask_modality=None)...
+[2026-11-22 18:46:03,312] [INFO] Evaluated 282 samples, accuracy = 0.4681
+[2026-11-22 18:46:03,312] [INFO] Aggregating fruit-level predictions (fruit_id) using strategy: mean_prob...
+[2026-11-22 18:46:03,335] [INFO] Aggregated 24 fruits, fruit-level accuracy = 0.4583
+[2026-11-22 18:46:04,126] [INFO] Starting Modality Ablation Study...
+[2026-11-22 18:46:04,126] [INFO] Skipping ablation for unimodal model (input_mode=vision).
+[2026-11-22 18:46:04,132] [INFO] [val] sample Macro-F1 = 0.4011 | fruit Macro-F1 = 0.3780
+[2026-11-22 18:46:04,132] [INFO] === EVALUATION COMPLETE ===
