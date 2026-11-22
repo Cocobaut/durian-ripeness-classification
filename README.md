@@ -88,11 +88,12 @@ durian-ripeness-classification/
 │   ├── DINOv3_classification_head/             # DINOv3 ViT-B/16 single-view (outputs/) & multi-view (outputs_improve/)
 │   └── ResNet-50/                              # ResNet-50 single-view (outputs/) & multi-view (outputs_improve/)
 │
-├── ablation_study/                             # Single-View ConvNeXt V2 Teacher-Student CMKD ablation study
-│   ├── src/                                    # Standalone single-view Teacher (ConvNeXt V2-Base) & Student (ConvNeXt V2-Tiny) code
+├── ablation_study/                             # Single-View vs. Multi-View Teacher-Student CMKD ablation study
+│   ├── src/                                    # Standalone Single-View Teacher (ConvNeXt V2-Base) & Student (Base / Tiny) code
+│   │   └── train_teacher_and_student/          # 01_train_multimodal_teacher.ipynb, 02_train_vision_student_tiny.ipynb, 03_train_vision_student_base.ipynb
 │   └── outputs/
 │       ├── checkpoint/                         # Single-view teachermodal/ & studentmodal/ checkpoints
-│       └── result/                             # Single-view results_teacher/ & results_student/ benchmarks
+│       └── result/                             # results_teacher/, results_student (ConvNeXtV2 - base)/ & results_student (ConvNextv2 - tiny)/
 │
 ├── checkpoints/                                # Pretrained model weights (downloaded from Google Drive)
 │   ├── studentmodal/                           # best_student.pth, last_student.pth
@@ -581,22 +582,136 @@ Before training the Multi-Modal Teacher, we systematically benchmarked three vis
 | **4b. Multi-Modal Teacher (same 24 RGB fruits as Student)** | Multi-View RGB + Audio + Sensor | — | — | `79.17%` | `79.08%` |
 | **5. Vision-Only Student (`ConvNeXt V2-Base` CMKD Multi-View)** | **Multi-View RGB Only** | **`54.17%`** | **`51.85%`** | **`54.17%`** | **`51.85%`** |
 
-#### Single-View CMKD Ablation (`ablation_study/`) vs. Multi-View CMKD (`src/` + `workspaces/`)
-
-| CMKD Pipeline | Vision Unimodal (Fruit Acc / F1) | Multi-Modal Teacher (Fruit Acc / F1) | Vision-Only Student (Fruit Acc / F1) |
-| :--- | :---: | :---: | :---: |
-| **Single-View CMKD (`ablation_study/`)**<br>*(Standard `ConvNeXt V2-Base` Teacher → `ConvNeXt V2-Tiny` Student)* | `45.83% / 43.51%` | `72.41% / 70.30%` | **`58.33% / 57.72%`** *(+12.50% / +14.21%)* |
-| **Multi-View CMKD (Main System)**<br>*(Multi-View Gated Attention `ConvNeXt V2-Base` Teacher → Student)* | **`58.33% / 55.59%`** | **`79.31% / 78.41%`** | `54.17% / 51.85%` *(Log-Loss: `1.207 → 1.084`)* |
-
-> **Key Findings & Physical Limitation Analysis:**
-> - **Multi-Modal Upper Bound Confirmed:** Upgrading to Multi-View RGB boosts the Multi-Modal Teacher from `72.41%` to **`79.31%` Fruit Accuracy** (`+20.84%` Acc / `+23.49%` Macro-F1 over Multi-View Vision Unimodal on the same 24 RGB fruits).
-> - **Probability Calibration Gain in Student:** Teacher soft-logit distillation improves probability calibration on both Validation (`0.8066 → 0.6968` Log-Loss) and Hold-Out Test (`1.2071 → 1.0839` Log-Loss), while retaining `Unripe F1 = 77.78%` and differing from Unimodal Vision by only **1 boundary fruit (`durian_119`, `13/24` vs. `14/24`)** where the Teacher itself mispredicted `Overripe` (`0.782`).
-> - **Cross-Modal Information Asymmetry (Physical Limitation):** Across `5/8` `Overripe` test fruits (`durian_057`, `063`, `078`, `080`, `123`), external peel morphology is visually indistinguishable from `Ripe` (both Unimodal Vision and Student predict `Ripe` with `0.55–0.86` probability), whereas the Teacher separates them using **internal** acoustic resonance (`95.0%`) and physicochemical readings (`68.97%`). Pushing aggressive backbone updates under unrecoverable cross-modal supervision on `124` training fruits induces **Negative Cross-Modal Transfer**, demonstrating a genuine physical ceiling for RGB-only durian grading and motivating future **RGB + Smartphone Audio** deployment.
-
 <p align="center">
   <img src="workspaces/member1_vision_lead/04_train_teacher_and_student/results_student/training_curves.png" alt="Student CMKD Training Curves" width="62%"/>
   <img src="workspaces/member1_vision_lead/04_train_teacher_and_student/results_student/test_cm_fruit_normalized.png" alt="Student Test Fruit Confusion Matrix" width="35%"/>
 </p>
+
+---
+
+### 9.5 Comprehensive CMKD Ablation Study (`ablation_study/` vs. Main Multi-View Pipeline)
+*Artifacts stored in [`ablation_study/outputs/result/results_teacher/`](ablation_study/outputs/result/results_teacher/), [`ablation_study/outputs/result/results_student (ConvNeXtV2 - base)/`](<ablation_study/outputs/result/results_student (ConvNeXtV2 - base)/>), and [`ablation_study/outputs/result/results_student (ConvNextv2 - tiny)/`](<ablation_study/outputs/result/results_student (ConvNextv2 - tiny)/>).*
+
+#### 9.5.1 Ablation Design & Experimental Process
+
+To rigorously quantify the contribution of the **Multi-View Bag Representation (`1024 → 256` Projection + Lightweight Gated Attention Pooling)**, the **Relational Distillation Objective**, and **Student Backbone Capacity**, we conducted a controlled 4-configuration ablation study on the exact same fruit-level stratified split (**132 Train / 28 Val / 29 Test fruits**, with **24 Test fruits / 298 RGB images** for Vision-Only Student evaluation):
+
+1. **Proposed Main Pipeline (Multi-View CMKD — `workspaces/member1_vision_lead/04_train_teacher_and_student/`):**
+   - **Multi-View Teacher (`results_teacher/`):** Fuses fruit-level Multi-View RGB bags (`ConvNeXt V2-Base` + `256-D` Projection + Lightweight Gated Attention, initialized from `convnextv2_multiview_backbone_256d.pth`) with Acoustic Knock (`ResNet-18`, `512-D`) and Sensor (`MLP`, `21-D → 32-D`) via `CrossAttentionMultimodalFusion` across $N_{\text{train}} = 201$, $N_{\text{val}} = 45$, and $N_{\text{test}} = 47$ multimodal bag samples.
+   - **Multi-View Student (`results_student/`):** Retains the Multi-View Gated Attention `ConvNeXt V2-Base` architecture (~88.3M params, initialized from `best_convnextv2_multiview.pth`), distilled on deduplicated fruit bags (`124` Train / `24` Val / `24` Test) using **Relational Feature Alignment** ($\mathcal{L}_{\text{rel}}, \gamma = 0.25$), **Teacher-Confidence KD Weighting** ($\beta = 0.5, T = 3.0$), label-smoothed Cross-Entropy ($\alpha = 1.0, \epsilon = 0.08$), and **Feature-Space Mixup** ($\alpha_{\text{mix}} = 0.2, p = 0.5$).
+2. **Ablation 1 — Replacing Multi-View with Single-View in the Multi-Modal Teacher (`ablation_study/outputs/result/results_teacher/`):**
+   - Removes the `256-D` projection block and `LightweightGatedAttention` pooling from `VisionBackbone`. Each individual RGB view $I_i \in \mathbb{R}^{3 \times 384 \times 384}$ passes through `ConvNeXt V2-Base` (`best_vision_unimodal.pth`) to produce $f_{\text{img}} \in \mathbb{R}^{1024}$, which is paired directly with the fruit's audio and sensor embeddings inside `CrossAttentionMultimodalFusion`.
+   - Expands sample granularity from fruit bags to individual viewpoints ($N_{\text{train}} = 1,505$, $N_{\text{val}} = 286$, $N_{\text{test}} = 303$). Fruit-level predictions are obtained via `mean_prob` aggregation across all views of each `fruit_id`.
+3. **Ablation 2 — Single-View Student with Same-Capacity `ConvNeXt V2-Base` (`results_student (ConvNeXtV2 - base)/`):**
+   - Distills the Single-View Teacher from Ablation 1 into a Single-View **`ConvNeXt V2-Base` Student** ($d_S = 1024$, ~88.7M params, ImageNet-1K `fcmae_ft_in1k` init) across `1,497` Train, `282` Val, and `298` Test RGB images (`24` Test fruits).
+   - Uses direct point-to-point distillation with `CostSensitiveFocalLoss` ($\alpha = 1.0, \gamma_{\text{focal}} = 2.0, \epsilon = 0.05$), unweighted KL divergence ($\beta = 2.0, T = 3.0$), and direct Cosine feature distance $1 - \cos(\phi(f_{\text{img}}), f_{\text{mm}})$ ($\gamma = 1.0$), with 3 warmup epochs (`lr_head = 5e-4`) followed by joint fine-tuning (`lr_backbone = 1e-4, lr_head = 5e-4`, batch size `16`).
+4. **Ablation 3 — Replacing Single-View Student with Compact `ConvNeXt V2-Tiny` (`results_student (ConvNextv2 - tiny)/`):**
+   - Keeps the exact Single-View Teacher and point-to-point distillation protocol of Ablation 2, but replaces the Student backbone with **`ConvNeXt V2-Tiny`** (`convnextv2_tiny.fcmae_ft_in1k`, $d_S = 768$, ~28.4M params, $3.1\times$ fewer parameters) to test whether structural capacity reduction mitigates cross-modal overfitting on small sample sizes.
+
+| Configuration / Hyperparameter | **Main: Multi-View Teacher** | **Ablation 1: Single-View Teacher** | **Main: Multi-View Student (`Base`)** | **Ablation 2: Single-View Student (`Base`)** | **Ablation 3: Single-View Student (`Tiny`)** |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Input Unit** | Multi-View RGB Bag + Audio + Sensor | Single RGB Image + Audio + Sensor | Multi-View RGB Bag (`4–6` views/fruit) | Single RGB Image ($384 \times 384$) | Single RGB Image ($384 \times 384$) |
+| **Samples (Train / Val / Test)** | `201 / 45 / 47` (`132 / 28 / 29` fruits) | `1,505 / 286 / 303` (`132 / 28 / 29` fruits) | `124 / 24 / 24` RGB fruit bags | `1,497 / 282 / 298` images (`24` Test fruits) | `1,497 / 282 / 298` images (`24` Test fruits) |
+| **Vision Backbone & Dim ($d_V$)** | `convnextv2_base` + Gated Attn ($256\text{-D}$) | `convnextv2_base` ($1024\text{-D}$) | `convnextv2_base` + Gated Attn ($256\text{-D}$) | `convnextv2_base` ($1024\text{-D}$) | `convnextv2_tiny` ($768\text{-D}$) |
+| **Vision Initialization** | `convnextv2_multiview_backbone_256d.pth` | `best_vision_unimodal.pth` | `best_convnextv2_multiview.pth` | ImageNet-1K (`fcmae_ft_in1k`) | ImageNet-1K (`fcmae_ft_in1k`) |
+| **Hard-Label Loss ($\mathcal{L}_{\text{CE}}$)** | `CostSensitiveFocalLoss` ($\gamma=2.0$) | `CostSensitiveFocalLoss` ($\gamma=2.0$) | `CrossEntropy` ($\epsilon=0.08$, weighted) | `CostSensitiveFocalLoss` ($\gamma=2.0$) | `CostSensitiveFocalLoss` ($\gamma=2.0$) |
+| **Distillation Weights ($\alpha, \beta, \gamma, T$)** | — | — | $\alpha=1.0, \beta=0.5, \gamma=0.25, T=3.0$ | $\alpha=1.0, \beta=2.0, \gamma=1.0, T=3.0$ | $\alpha=1.0, \beta=2.0, \gamma=1.0, T=3.0$ |
+| **Feature Alignment ($\mathcal{L}_{\text{feat}}$)** | — | — | `Relational KD` (in-batch cosine similarity) | Direct `Cosine Distance` ($1 - \cos$) | Direct `Cosine Distance` ($1 - \cos$) |
+| **KD Weighting & Regularization** | Modality Dropout $p=0.15$ | Modality Dropout $p=0.15$ | `teacher_confidence` + Feature Mixup (`0.2`) | `none` (uniform KL, no Mixup) | `none` (uniform KL, no Mixup) |
+| **2-Phase Optimization Schedule** | 5 ep warmup; FT `5e-4 / 1.5e-5` (BS `4×2`) | 5 ep warmup; FT `5e-4 / 1e-5` (BS `8×2`) | 2 ep warmup; FT `2e-4 / 2e-5` (BS `4×2`) | 3 ep warmup; FT `5e-4 / 1e-4` (BS `16×1`) | 3 ep warmup; FT `5e-4 / 1e-4` (BS `16×1`) |
+| **Best Checkpoint Epoch** | Epoch `14/16` (Val `fruit_macro_f1`) | Epoch `4` (Val `sample_macro_f1`) | Epoch `2` (Val `fruit_macro_f1`) | Epoch `3` (Val `fruit_macro_f1`) | Epoch `20` (Val `fruit_macro_f1`) |
+
+---
+
+#### 9.5.2 Ablation 1 Results: Multi-View vs. Single-View Multi-Modal Teacher
+
+Replacing Multi-View Gated Attention with Single-View RGB features causes a substantial drop in Teacher performance on both Validation and Hold-Out Test sets:
+
+| Teacher Configuration | Split | Sample Acc | Sample Macro-F1 | Fruit Acc | Fruit Balanced Acc | Fruit Macro-F1 | Fruit ROC-AUC | Fruit PR-AUC | Fruit Log-Loss |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Multi-View Teacher (Main Pipeline)** | **Validation** (`28` fruits) | **`95.56%`** | **`95.14%`** | **`92.86%`** | **`92.96%`** | **`92.96%`** | **`0.9718`** | **`0.9592`** | **`0.3947`** |
+| **Single-View Teacher (Ablation 1)** | **Validation** (`28` fruits) | `87.06%` | `88.21%` | `82.14%` | `82.59%` | `81.85%` | `0.9265` | `0.9005` | `0.4873` |
+| *Gain ($\Delta$ Multi-View vs. Single-View)* | *Validation* | ***+8.50%*** | ***+6.93%*** | ***+10.72%*** | ***+10.37%*** | ***+11.11%*** | ***+0.0453*** | ***+0.0587*** | ***-0.0926*** |
+| **Multi-View Teacher (Main Pipeline)** | **Hold-Out Test** (`29` fruits) | **`80.85%`** | **`78.21%`** | **`79.31%`** | **`78.52%`** | **`78.41%`** | **`0.9006`** | `0.8205` | `0.6072` |
+| **Single-View Teacher (Ablation 1)** | **Hold-Out Test** (`29` fruits) | `70.63%` | `74.39%` | `72.41%` | `71.48%` | `70.30%` | `0.9001` | **`0.8468`** | **`0.5949`** |
+| *Gain ($\Delta$ Multi-View vs. Single-View)* | *Hold-Out Test* | ***+10.22%*** | ***+3.82%*** | ***+6.90%*** | ***+7.04%*** | ***+8.11%*** | ***+0.0005*** | *-0.0263* | *+0.0123* |
+
+- **Per-Class Test Fruit F1 (`29` fruits: `10 Unripe / 10 Ripe / 9 Overripe`):**
+  - **Multi-View Teacher:** `Unripe F1 = 100.00%` (`1.00` Prec / `1.00` Rec), `Ripe F1 = 72.73%` (`0.667` Prec / `0.800` Rec), `Overripe F1 = 62.50%` (`0.714` Prec / `0.556` Rec), Cohen's $\kappa = 0.6882$, $\text{MCC} = 0.6932$, $\text{ECE} = 0.0908$.
+  - **Single-View Teacher:** `Unripe F1 = 90.91%` (`0.833` Prec / `1.00` Rec), `Ripe F1 = 66.67%` (`0.636` Prec / `0.700` Rec), `Overripe F1 = 53.33%` (`0.667` Prec / `0.444` Rec), Cohen's $\kappa = 0.5835$, $\text{MCC} = 0.5910$, $\text{ECE} = 0.1817$.
+
+##### Modality Zero-Masking Comparison (`test_ablation.csv`): Why Multi-View Pooling is Essential for Cross-Modal Fusion
+
+| Modality Ablation Setting (Test Set) | **Multi-View Teacher**<br>Sample Acc / Macro-F1 | **Multi-View Teacher**<br>Fruit Acc / Macro-F1 ($\Delta\text{F1}$) | **Single-View Teacher**<br>Sample Acc / Macro-F1 | **Single-View Teacher**<br>Fruit Acc / Macro-F1 ($\Delta\text{F1}$) |
+| :--- | :---: | :---: | :---: | :---: |
+| **`full` (RGB + Audio + Sensor)** | **`80.85% / 78.21%`** | **`79.31% / 78.41%`** (`0.00%`) | `70.63% / 74.39%` | `72.41% / 70.30%` (`0.00%`) |
+| **`wo_audio` (Zero-mask Audio)** | `68.09% / 64.03%` | `68.97% / 68.48%` (`-9.93%`) | `66.01% / 69.91%` | `68.97% / 66.18%` (`-4.12%`) |
+| **`wo_sensor` (Zero-mask Sensor)** | `70.21% / 68.36%` | `65.52% / 65.36%` (`-13.05%`) | `66.34% / 68.90%` | `72.41% / 72.06%` (`+1.76%`) |
+| **`wo_vision` (Zero-mask Vision)** | `78.72% / 72.51%` | `75.86% / 71.77%` (`-6.63%`) | **`73.93% / 77.78%`** | **`75.86% / 74.47%`** (**`+4.17%`**) |
+
+> **Critical Insight:** In the **Single-View Teacher**, zero-masking the Vision branch (`wo_vision`) actually **increases** Test Fruit Macro-F1 from `70.30%` to **`74.47%` (`+4.17%`)** (and Sample Macro-F1 from `74.39%` to `77.78%`). Because identical fruit-level Audio and Sensor vectors are replicated across 6–12 heterogeneous camera angles (`TOP`, `BOT`, `SA`–`SD`), uninformative or shaded single views inject high viewpoint variance into the Cross-Attention layer, causing the Single-View Teacher to peak at Epoch 4 during frozen-backbone warmup and degrade once unfrozen. Conversely, in the **Multi-View Teacher**, `LightweightGatedAttention` suppresses noisy viewpoints and extracts a coherent fruit-level representation $F_{\text{rgb}} \in \mathbb{R}^{256}$ *before* cross-modal fusion, turning Vision into a strictly positive contributor (**`+6.63%` Test Fruit Macro-F1** and **`+11.36%` Val Fruit Macro-F1**).
+
+---
+
+#### 9.5.3 Ablation 2 & 3 Results: Single-View Student Capacity Collapse (`ConvNeXt V2-Base`) vs. Structural Regularization (`ConvNeXt V2-Tiny`)
+
+1. **Ablation 2 — Representation Collapse in Single-View `ConvNeXt V2-Base` Student (`88.7M` params):**
+   - During Phase 1 warmup (Epochs 1–3, frozen backbone), the Student reaches `45.83%` Val Fruit Accuracy (`37.80%` Val Fruit Macro-F1) at Epoch 3.
+   - Upon unfreezing the `88.7M`-parameter backbone at Epoch 4 (`lr_backbone = 1e-4`) under strong direct Cosine alignment ($\gamma = 1.0, \beta = 2.0$), validation performance immediately collapses to `33.33%` Fruit Accuracy / `16.67%` Macro-F1 (predicting almost exclusively `Ripe`) and triggers Early Stopping at Epoch 13.
+   - On the **Hold-Out Test Set (`298` images / `24` fruits)**, Single-View `ConvNeXt V2-Base` achieves only **`37.92%` Sample Acc (`30.13%` Sample Macro-F1)** and **`33.33%` Fruit Acc (`22.22%` Fruit Macro-F1, $\kappa = 0.0000$, $\text{MCC} = 0.0000$, `Log-Loss = 1.1421`)**, failing to detect any `Unripe` fruits (`0.00%` F1). Forcing an over-parameterized uninitialized backbone to match absolute multimodal embeddings $f_{\text{mm}}$ (which are ~70% dominated by acoustic/sensor features) across duplicated single views destroys pretrained visual filters.
+
+2. **Ablation 3 — Stable Convergence & Superior Generalization with Single-View `ConvNeXt V2-Tiny` Student (`28.4M` params):**
+   - Reducing Student capacity by $3.1\times$ to `ConvNeXt V2-Tiny` ($768\text{-D}$) acts as an effective structural regularizer against cross-modal noise memorization while leveraging gradient diversity across all `1,497` training images.
+   - `train_loss` decreases smoothly from `2.6403` (Epoch 4) to `0.3192` (Epoch 20), reaching **`62.50%` Val Fruit Accuracy (`62.86%` Val Fruit Macro-F1, `0.8308` ROC-AUC)** at Epoch 20.
+   - On the **Hold-Out Test Set (`298` images / `24` fruits)**, Single-View `ConvNeXt V2-Tiny` achieves **`49.66%` Sample Accuracy (`49.55%` Sample Macro-F1)** and **`58.33%` Fruit Accuracy (`57.72%` Fruit Macro-F1, `0.7682` ROC-AUC, `0.9291` Log-Loss, $\kappa = 0.3750$, $\text{MCC} = 0.4058$)**—outperforming Single-View `ConvNeXt V2-Base` Student by **`+25.00%` Fruit Acc / `+35.50%` Fruit Macro-F1** and surpassing the Single-View `ConvNeXt V2-Base` Unimodal baseline (`45.83% / 43.51%`) by **`+12.50%` Fruit Acc / `+14.21%` Fruit Macro-F1**.
+
+##### Per-Camera-Angle Breakdown on Hold-Out Test Set (`298` RGB Images across `6` Viewpoints)
+
+| Camera Angle (Test Set) | Images | **Single-View Teacher**<br>(Acc / Macro-F1) | **Single-View Student (`Base`)**<br>(Acc / Macro-F1) | **Single-View Student (`Tiny`)**<br>(Acc / Macro-F1) | Morphological & Visual Interpretation |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`SD` (Side Angle D)** | 49 | `69.39% / 73.25%` | `38.78% / 26.44%` | **`59.18% / 59.92%`** | Lateral profile captures spine groove expansion and locule curvature most clearly (`Student Tiny` peaks at `59.92%` F1). |
+| **`TOP` (Peduncle / Stem)** | 50 | `70.00% / 73.81%` | `34.00% / 27.91%` | **`54.00% / 54.24%`** | Peduncle abscission zone and stem drying provide strong cues for `Ripe → Overripe` progression. |
+| **`SB` (Side Angle B)** | 50 | `68.00% / 73.27%` | **`44.00% / 36.70%`** | `52.00% / 49.82%` | Stable lateral spine geometry with minimal perspective foreshortening. |
+| **`SA` (Side Angle A)** | 50 | `72.00% / 75.89%` | `38.00% / 30.53%` | `48.00% / 47.41%` | Moderate lateral contrast across spine valleys. |
+| **`SC` (Side Angle C)** | 50 | `70.00% / 73.82%` | `38.00% / 26.83%` | `46.00% / 46.30%` | Moderate lateral contrast across spine valleys. |
+| **`BOT` (Stylus / Bottom)** | 49 | **`75.51% / 79.47%`** | `34.69% / 29.73%` | `38.78% / 38.78%` | Teacher peaks at `BOT` (`79.47%` F1), but RGB-only Student struggles when senescent fruits do not exhibit visible stylar-end dehiscence (shell splitting). |
+| **6-Angle `mean_prob` (Fruit)** | **24 fruits** | **`72.41% / 70.30%`** | **`33.33% / 22.22%`** | **`58.33% / 57.72%`** | Multi-angle `mean_prob` voting boosts `Student Tiny` by **`+8.67%` Acc and `+8.17%` Macro-F1** over single-view averages. |
+
+<p align="center">
+  <img src="ablation_study/outputs/result/results_teacher/training_curves.png" alt="Single-View Teacher Training Curves" width="32%"/>
+  <img src="ablation_study/outputs/result/results_student (ConvNeXtV2 - base)/training_curves.png" alt="Single-View Student Base Training Curves" width="32%"/>
+  <img src="ablation_study/outputs/result/results_student (ConvNextv2 - tiny)/training_curves.png" alt="Single-View Student Tiny Training Curves" width="32%"/>
+</p>
+<p align="center">
+  <img src="ablation_study/outputs/result/results_teacher/test_cm_fruit_normalized.png" alt="Single-View Teacher Fruit Confusion Matrix" width="32%"/>
+  <img src="ablation_study/outputs/result/results_student (ConvNeXtV2 - base)/test_cm_fruit_normalized.png" alt="Single-View Student Base Fruit Confusion Matrix" width="32%"/>
+  <img src="ablation_study/outputs/result/results_student (ConvNextv2 - tiny)/test_cm_fruit_normalized.png" alt="Single-View Student Tiny Fruit Confusion Matrix" width="32%"/>
+</p>
+
+---
+
+#### 9.5.4 Master Comparison Across All Pipeline & Ablation Configurations
+
+| Track | Model & Configuration | Inference Input | Params | **Val Fruit Acc / Macro-F1** | **Test Sample Acc / Macro-F1** | **Test Fruit Acc / Macro-F1** | **Test Fruit F1 (`Unripe` / `Ripe` / `Overripe`)** | **Test Fruit ROC-AUC** | **Test Fruit Log-Loss** |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Unimodal** | Single-View `ConvNeXt V2-Base` | Single RGB | 87.7M | — | `40.60% / 41.00%` | `45.83% / 43.51%` | — | — | — |
+| | Multi-View `ConvNeXt V2-Base` + Gated Attn | Multi-View RGB | 88.0M | `75.00% / 74.14%` | `38.26% / 38.05%` | `58.33% / 55.59%` | `77.78% / 52.63% / 36.36%` | — | `1.2071` |
+| | Sensor Unimodal (`Integrated MLP`) | Sensor (21-D) | <0.1M | `78.57% / 78.15%` | `68.97% / 67.91%` | `68.97% / 67.91%` | — | `0.8317` | — |
+| | Audio Unimodal (`ResNet-18`, 20 fruits) | Knock Audio | 11.2M | — | `84.21% / 81.37%` | `95.00% / 93.73%` | `100.0% / 92.31% / 88.89%` | `0.9477` | — |
+| **Teacher (Stage 1B)** | **Main: Multi-View Teacher (`Cross-Attention`)** | **Multi-View RGB + Audio + Sensor** | **100.3M** | **`92.86% / 92.96%`** | **`80.85% / 78.21%`** | **`79.31% / 78.41%`** *(79.17/79.08%\*)* | **`100.0% / 72.73% / 62.50%`** | **`0.9006`** | `0.6072` |
+| | **Ablation 1: Single-View Teacher (`Cross-Attention`)** | Single RGB + Audio + Sensor | 100.2M | `82.14% / 81.85%` | `70.63% / 74.39%` | `72.41% / 70.30%` | `90.91% / 66.67% / 53.33%` | `0.9001` | **`0.5949`** |
+| **Student (Stage 2)** | **Main: Multi-View Student (`ConvNeXt V2-Base`)** | **Multi-View RGB Only** | **88.3M** | **`79.17% / 78.59%`** | **`54.17% / 51.85%`** | `54.17% / 51.85%` *(52.78±2.41%\*\*)* | **`77.78%`** `/ 44.44% / 33.33%` | `0.7370` | `1.0839` |
+| | **Ablation 2: Single-View Student (`ConvNeXt V2-Base`)** | Single RGB Only | 88.7M | `45.83% / 37.80%` | `37.92% / 30.13%` | `33.33% / 22.22%` | `0.00% / 46.67% / 20.00%` | `0.6094` | `1.1421` |
+| | **Ablation 3: Single-View Student (`ConvNeXt V2-Tiny`)** | **Single RGB Only** | **28.4M** | `62.50% / 62.86%` | `49.66% / 49.55%` | **`58.33% / 57.72%`** | `66.67% /` **`63.64% / 42.86%`** | **`0.7682`** | **`0.9291`** |
+
+*\*Evaluated on the exact 24 RGB test fruits used by the Student. \*\*3-seed mean ± std (`seeds 42, 43, 44`: `52.78% ± 2.41%` Fruit Acc, `51.52% ± 2.47%` Fruit Macro-F1).*
+
+> **Summary of Ablation Takeaways & Physical Ceiling Analysis:**
+> 1. **Multi-View Gated Attention Unlocks the Multi-Modal Teacher Upper Bound:** Pooling fruit views via `LightweightGatedAttention` before cross-attention boosts Teacher accuracy from `82.14% → 92.86%` (`+10.72%`) on Validation and `72.41% → 79.31%` (`+6.90%` Acc, `+8.11%` Macro-F1) on Hold-Out Test, while eliminating the single-view viewpoint noise where `wo_vision` previously outperformed `full` (`+4.17%`).
+> 2. **Two Complementary Remedies for Large-Backbone Cross-Modal Collapse:** Direct single-view Cosine distillation into an uninitialized `ConvNeXt V2-Base` Student collapses (`33.33%` Acc / `22.22%` F1). This collapse is effectively resolved via two orthogonal paths:
+>    - **Representation & Objective Regularization (Main Multi-View `ConvNeXt V2-Base` Student):** Combining Multi-View Gated Attention, Unimodal initialization, fruit-level deduplication, Teacher-confidence weighting, and **Relational KD** restores `ConvNeXt V2-Base` to **`79.17%` Val Acc (`78.59%` F1)** and **`54.17%` Test Acc (`51.85%` F1, `77.78%` Unripe F1)** while cutting Test Log-Loss from `1.2071` to `1.0839`.
+>    - **Architectural Capacity Regularization (Ablation 3 Single-View `ConvNeXt V2-Tiny` Student):** Shrinking the Student $3.1\times$ to `ConvNeXt V2-Tiny` (`28.4M` params, `108.4 MB` checkpoint) prevents cross-modal noise memorization across `1,497` single views, achieving **`58.33%` Test Fruit Accuracy / `57.72%` Fruit Macro-F1** (`+12.50%` Acc / `+14.21%` F1 over Single-View Unimodal Vision) and the lowest Test Log-Loss (**`0.9291`**).
+> 3. **Cross-Modal Information Asymmetry (Physical Ceiling of RGB-Only Grading):** Both well-regularized RGB-only Students converge to the **`54.17% – 58.33%` (`13/24 – 14/24` fruits)** regime on the hold-out test set. Across `5/8` `Overripe` test fruits (`durian_057`, `063`, `078`, `080`, `123`), external husk color and spine geometry remain visually indistinguishable from `Ripe` (no shell splitting), whereas internal pulp softening is clearly captured by acoustic knock resonance (`95.00%` Acc) and physicochemical firmness (`68.97%` Acc). CMKD maximizes probability calibration (`Log-Loss: 1.2071 → 1.0839 / 0.9291`) from external RGB cues and motivates future **RGB + Smartphone Knock Audio** deployment.
 
 ---
 
