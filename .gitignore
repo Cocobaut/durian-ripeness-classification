@@ -50,3 +50,6 @@ colab_temp_cache/
 
 # macOS
 .DS_Store
+
+# Archives
+*.zip
