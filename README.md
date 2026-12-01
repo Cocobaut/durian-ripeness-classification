@@ -106,7 +106,11 @@ durian-ripeness-classification/
 │   ├── split_data/                             # Consistent sample-level train/val/test partitions
 │   └── final/                                  # Clean preprocessed multimodal data + final_multimodal_manifest.csv
 │
-├── specification/                              # Project specification documents
+├── specification/                              # Project specification documents & CMKD pipeline diagrams
+│   ├── Pipeline CV-Teacher.drawio.pdf          # Stage 1 Multi-Modal Teacher pipeline (vector PDF)
+│   ├── Pipeline CV-Student.drawio.pdf          # Stage 2 CMKD Vision-Only Student pipeline (vector PDF)
+│   ├── pipeline_teacher.png                    # High-res Teacher pipeline render for README
+│   └── pipeline_student.png                    # High-res Student pipeline render for README
 │
 └── workspaces/                                 # Research tracks, EDA, training scripts & experiment outputs
     ├── member1_vision_lead/
@@ -158,33 +162,21 @@ The project builds on the **Multi-Modal Durian Fruit Ripeness Dataset (AIDurian)
 
 ## 4. Model Architecture & CMKD Framework
 
-### 4.1 End-to-End Cross-Modal Distillation Flow
+### 4.1 End-to-End Cross-Modal Distillation Pipelines
 
-```mermaid
-flowchart LR
-    subgraph S1["Stage 1B: Frozen Multi-Modal Teacher (Training Only)"]
-        direction TB
-        V_IN["Multi-View RGB Bag (N x 3 x 384 x 384)"] --> VB_T["VisionBackbone (ConvNeXt V2-Base + 256-D Proj + Gated Attn)"]
-        A_IN["Knock Log-Mel (1 x 64 x 306)"] --> AB_T["AudioBackbone (ResNet-18, 512-D)"]
-        S_IN["Sensor Features (21-D)"] --> SB_T["SensorBackbone (LayerNorm MLP, 32-D)"]
-        VB_T --> XF["CrossAttentionMultimodalFusion + Modality Gate"]
-        AB_T --> XF
-        SB_T --> XF
-        XF --> FMM["Privileged Latent f_mm (256-D)"]
-        FMM --> T_CLS["Teacher Classifier -> Logits z_T (3)"]
-    end
+#### Stage 1 — Multi-Modal Teacher Training (`train_teacher.py`)
+*Full vector diagram: [`specification/Pipeline CV-Teacher.drawio.pdf`](<specification/Pipeline CV-Teacher.drawio.pdf>)*
 
-    subgraph S2["Stage 2: Vision-Only Multi-View Student (Deployment)"]
-        direction TB
-        S_V_IN["Multi-View RGB Bag Only (N x 3 x 384 x 384)"] --> VB_S["VisionBackbone (ConvNeXt V2-Base + 256-D Proj + Gated Attn)"]
-        VB_S --> S_CLS["Student Classifier -> Logits z_S (3)"]
-        VB_S --> PROJ["ProjectionHead phi(F_rgb) (256-D)"]
-    end
+<p align="center">
+  <img src="specification/pipeline_teacher.png" alt="Stage 1: Multi-Modal Teacher Training Pipeline" width="100%"/>
+</p>
 
-    T_CLS -. "L_KD: Teacher-Confidence-Weighted T^2 * KL(z_T || z_S)" .-> S_CLS
-    FMM -. "L_feat: Relational Similarity MSE(phi(F_rgb), f_mm)" .-> PROJ
-    S_CLS --> PRED["Final Ripeness: Unripe / Ripe / Overripe"]
-```
+#### Stage 2 — Cross-Modal Knowledge Distillation to Vision-Only Student (`train_student.py`)
+*Full vector diagram: [`specification/Pipeline CV-Student.drawio.pdf`](<specification/Pipeline CV-Student.drawio.pdf>)*
+
+<p align="center">
+  <img src="specification/pipeline_student.png" alt="Stage 2: Cross-Modal Knowledge Distillation to Vision-Only Student Pipeline" width="100%"/>
+</p>
 
 ### 4.2 Component Details
 
